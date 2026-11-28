@@ -13,16 +13,10 @@ export function validateTelegramConfig(env) {
 }
 
 export function getUploadTarget(file) {
-  const fileName = String(file.name || '').toLowerCase();
-
-  // GIFs must be uploaded as documents to preserve animation.
-  // Telegram's sendPhoto endpoint may reduce them to a static preview.
-  if (file.type === 'image/gif' || fileName.endsWith('.gif')) {
+  // Upload images and GIFs as documents. sendPhoto compresses photos and
+  // sendPhoto/sendVideo can replace or convert animated GIF content.
+  if (file.type.startsWith('image/') || String(file.name || '').toLowerCase().endsWith('.gif')) {
     return { endpoint: 'sendDocument', field: 'document' };
-  }
-
-  if (file.type.startsWith('image/')) {
-    return { endpoint: 'sendPhoto', field: 'photo' };
   }
 
   if (file.type.startsWith('audio/')) {
