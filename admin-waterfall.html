@@ -112,6 +112,7 @@
   }
   .preview-nav-prev { left: 16px; }
   .preview-nav-next { right: 16px; }
+  .preview-nav:disabled { opacity: .35; cursor: default; }
   @media (hover: hover) and (pointer: fine) {
     #bigimg.show-nav .preview-nav { display: block; }
   }
@@ -141,6 +142,8 @@
   let previewPlaceholder = null;
   let touchStartX = null;
   let touchStartY = null;
+  // Keep the listing sequence independent of DOM moves made while previewing.
+  const galleryImages = [];
 
   const gallery = document.querySelector('.box');
   const loadMoreButton = document.getElementById('loadMore');
@@ -187,6 +190,7 @@
         img.alt = image.name;
         img.src = `/file/${encodeURIComponent(image.name)}`;
         img.addEventListener('click', () => showBigImg(img));
+        galleryImages.push(img);
         fragment.appendChild(img);
       }
       gallery.appendChild(fragment);
@@ -212,15 +216,14 @@
   }
 
   function getGalleryImages() {
-    return Array.from(gallery.querySelectorAll('.gallery-item'))
-      .filter(img => img.isConnected);
+    // The active preview is temporarily moved into the overlay, but stays part
+    // of this ordered list so navigation always follows the original sequence.
+    return galleryImages.filter(img => img.isConnected);
   }
 
   function showBigImg(img) {
     if (activePreview) closeBigImg();
 
-    // Move the already-loaded gallery image into the overlay instead of creating
-    // another <img> with the same URL. This reuses the exact image resource.
     const rect = img.getBoundingClientRect();
     const style = getComputedStyle(img);
     previewPlaceholder = document.createElement('span');
