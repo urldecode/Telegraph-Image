@@ -1,149 +1,191 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Waterfall</title>
 <style>
-  body{
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 12px;
     background: linear-gradient(90deg, #ffd7e4 0%, #c8f1ff 100%);
   }
-  ::-webkit-scrollbar {
-	width: 8px;
-	height: 8px;
-}
 
- ::-webkit-scrollbar-corner {
-	background-color: transparent;
-}
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-corner { background-color: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background-color: #49b1f5;
+    background-image: -webkit-linear-gradient(45deg, hsla(0, 0%, 100%, .4) 25%, transparent 0, transparent 50%, hsla(0, 0%, 100%, .4) 0, hsla(0, 0%, 100%, .4) 75%, transparent 0, transparent);
+    border-radius: 2em;
+  }
+  ::-webkit-scrollbar-track { background-color: rgba(73, 177, 245, .2); border-radius: 2em; }
 
- ::-webkit-scrollbar-thumb {
-	background-color: #49b1f5;
-	background-image: -webkit-linear-gradient(45deg, hsla(0, 0%, 100%, .4) 25%, transparent 0, transparent 50%, hsla(0, 0%, 100%, .4) 0, hsla(0, 0%, 100%, .4) 75%, transparent 0, transparent);
-	border-radius: 2em;
-}
-
- ::-webkit-scrollbar-track {
-	background-color: rgba(73, 177, 245, .2);
-	border-radius: 2em;
-}
   .box {
-      position: relative;
+    width: 100%;
+    max-width: 1600px;
+    margin: 0 auto;
+    column-count: 4;
+    column-gap: 12px;
   }
-  img {
-      width: 200px;
-      height: auto;
-      padding: 5px;
-	  margin-left: 1.25%;
-      border-radius: 20px;
+
+  .gallery-item {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 0 0 12px;
+    padding: 5px;
+    border-radius: 20px;
+    break-inside: avoid;
+    cursor: zoom-in;
   }
+
+  @media (max-width: 1100px) { .box { column-count: 3; } }
+  @media (max-width: 760px) {
+    body { padding: 8px; }
+    .box { column-count: 2; column-gap: 8px; }
+    .gallery-item { margin-bottom: 8px; }
+  }
+  @media (max-width: 420px) { .box { column-count: 1; } }
+
+  #loadMore {
+    display: block;
+    min-height: 42px;
+    margin: 16px auto;
+    padding: 8px 20px;
+    border: 0;
+    border-radius: 8px;
+    background: #49b1f5;
+    color: #fff;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  #loadMore:disabled { cursor: wait; opacity: .7; }
+  #loadMore[hidden] { display: none; }
+  #loadSentinel { height: 1px; }
+
   #bigimg {
-	display: none;
-	position: fixed;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 100%;
-	background-color: rgba(0, 0, 0, 0.5);
-}
-#bigimg img {
-	position: absolute;
-	width: 90%;
-	height: 100%;
-	top: 50%;
-	left: 50%;
-	object-fit: contain;
-	transform: translate(-50%, -50%);
-}
+    display: none;
+    position: fixed;
+    z-index: 10;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, .75);
+    cursor: zoom-out;
+  }
+  #bigimg img {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    max-width: 95vw;
+    max-height: 95vh;
+    object-fit: contain;
+    transform: translate(-50%, -50%);
+  }
 </style>
 </head>
 <body>
-  <div class="box"></div>
-  <button id="loadMore" style="display:block;margin:16px auto;" onclick="loadMore()">加载更多</button>
-  <!-- 放大遮罩层 -->
-    <div id="bigimg" onclick="closeBigImg();"></div>
-<script src="https://cdn.jsdelivr.net/npm/jquery@3.6.4/dist/jquery.min.js"></script>
+  <main>
+    <div class="box" aria-label="图片瀑布流"></div>
+    <button id="loadMore" type="button">加载更多</button>
+    <div id="loadSentinel" aria-hidden="true"></div>
+  </main>
+  <div id="bigimg" role="dialog" aria-modal="true" aria-label="图片预览" onclick="closeBigImg();"></div>
+
 <script>
-  var cursor = null;
-  function loadMore(){
-    $.ajax({
-      url: cursor
-        ? "./api/manage/list?cursor=" + encodeURIComponent(cursor)
-        : "./api/manage/list?limit=100",
-      dataType: "json",
-      success: function(data){
-        cursor = data.list_complete ? null : data.cursor;
-        var images = data.keys || [];
-        var targetElement = document.querySelector('.box');
-        let str = '';
-        for (let i = 0; i < images.length; i++){
-          if(images[i].name.indexOf('.mp4')>0) continue;
-          str += '<img onclick="showBigImg(this)" data-original="/file/'+images[i].name+'" src="/file/'+images[i].name+'">';
-        }
-        targetElement.insertAdjacentHTML('beforeend', str);
-        if(!cursor){ document.getElementById('loadMore').style.display='none'; }
-      },
-      error: function(){ alert("同步失败，请检查网络"); }
-    });
+  const PAGE_SIZE = 30;
+  let cursor = null;
+  let isLoading = false;
+  let hasLoadedFirstPage = false;
+
+  const gallery = document.querySelector('.box');
+  const loadMoreButton = document.getElementById('loadMore');
+  const loadSentinel = document.getElementById('loadSentinel');
+
+  async function loadMore() {
+    if (isLoading || (hasLoadedFirstPage && !cursor)) return;
+
+    isLoading = true;
+    loadMoreButton.disabled = true;
+    loadMoreButton.textContent = '加载中…';
+
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+    if (cursor) params.set('cursor', cursor);
+
+    try {
+      const response = await fetch(`./api/manage/list?${params}`, {
+        method: 'GET',
+        credentials: 'include'
+      });
+
+      if (response.status === 401) {
+        alert('请先登录');
+        window.location.href = './api/manage/login';
+        return;
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+      const data = await response.json();
+      cursor = data.list_complete ? null : (data.cursor || null);
+      hasLoadedFirstPage = true;
+
+      const fragment = document.createDocumentFragment();
+      for (const image of data.keys || []) {
+        if (/\.(mp4|webm|mov|m4v)$/i.test(image.name)) continue;
+
+        const img = document.createElement('img');
+        img.className = 'gallery-item';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.alt = image.name;
+        img.src = `/file/${encodeURIComponent(image.name)}`;
+        img.dataset.original = img.src;
+        img.addEventListener('click', () => showBigImg(img));
+        fragment.appendChild(img);
+      }
+      gallery.appendChild(fragment);
+
+      loadMoreButton.hidden = !cursor;
+    } catch (error) {
+      console.error('Failed to load image list:', error);
+      alert('同步失败，请检查网络');
+    } finally {
+      isLoading = false;
+      loadMoreButton.disabled = false;
+      if (!loadMoreButton.hidden) loadMoreButton.textContent = '加载更多';
+    }
   }
-  loadMore();
+
+  loadMoreButton.addEventListener('click', loadMore);
+
+  if ('IntersectionObserver' in window) {
+    const loadObserver = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) loadMore();
+    }, { rootMargin: '600px 0px' });
+    loadObserver.observe(loadSentinel);
+  }
+
+  function showBigImg(img) {
+    const bigImg = document.getElementById('bigimg');
+    const preview = document.createElement('img');
+    preview.src = img.dataset.original;
+    preview.alt = img.alt;
+    bigImg.replaceChildren(preview);
+    bigImg.style.display = 'block';
+  }
+
+  function closeBigImg() {
+    const bigImg = document.getElementById('bigimg');
+    bigImg.style.display = 'none';
+    bigImg.replaceChildren();
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeBigImg();
+  });
 </script>
 </body>
-<script>
-  window.onload = $(function () {
-      // 获取图片的宽度(200px)
-      let imgWidth = $('img').outerWidth(); // 200
-      //console.log(imgWidth)
-      waterfallHandler();
-
-      // 瀑布流处理
-      function waterfallHandler() {
-          // 获取图片的列数
-          let column = parseInt($(window).width() / imgWidth);
-          //console.log(column)
-          // 高度数组
-          let heightArr = [];
-          for(let i=0; i<column; i++) {
-              heightArr[i] = 0;
-          }
-          $.each($('img'), function (index, item) {
-              // 当前元素的高度
-              let itemHeight = $(item).outerHeight();
-              // 高度数组最小的高度
-              let minHeight = Math.min(...heightArr);
-              // 高度数组最小的高度的索引
-              let minIndex = heightArr.indexOf(minHeight);
-              $(item).css({
-                  position: 'absolute',
-                  top: minHeight + 'px',
-                  left: minIndex * imgWidth + 'px'
-              });
-
-              heightArr[minIndex] += itemHeight;
-          });
-      }
-
-      // 窗口大小改变
-      $(window).resize(function () {
-          waterfallHandler();
-      });
-  });
-  function showBigImg(img) {
-	var bigImg = document.getElementById('bigimg');
-	var imgUrl = img.getAttribute('data-original');
-	bigImg.innerHTML = '<img src="' + imgUrl + '">';
-	bigImg.style.display = 'block';
-	// 获取屏幕的宽度和高度
-	//var screenWidth = window.innerWidth || document.documentElement.clientWidth || document.body.clientWidth;
-	//var screenHeight = window.innerHeight || document.documentElement.clientHeight || document.body.clientHeight;
-	//bigImg.style.maxWidth = screenWidth * 0.9 + 'px';
-	//bigImg.style.maxHeight = screenHeight * 0.9 + 'px';
-}
-
-function closeBigImg() {
-	var bigImg = document.getElementById('bigimg');
-	bigImg.style.display = 'none';
-	bigImg.innerHTML = '';
-}
-</script>
 </html>
