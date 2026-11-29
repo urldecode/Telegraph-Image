@@ -75,6 +75,7 @@
     width: 100%;
     height: 100%;
     background-color: rgba(0, 0, 0, .75);
+    touch-action: pan-y;
     cursor: zoom-out;
   }
   #bigimg .preview-image {
@@ -92,6 +93,32 @@
     cursor: zoom-out;
     transform: translate(-50%, -50%);
   }
+  .preview-nav {
+    display: none;
+    position: absolute;
+    top: 50%;
+    z-index: 11;
+    width: 48px;
+    height: 48px;
+    margin-top: -24px;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .55);
+    color: #fff;
+    font-size: 30px;
+    line-height: 48px;
+    text-align: center;
+    cursor: pointer;
+  }
+  .preview-nav-prev { left: 16px; }
+  .preview-nav-next { right: 16px; }
+  @media (hover: hover) and (pointer: fine) {
+    #bigimg.show-nav .preview-nav { display: block; }
+  }
+  @media (max-width: 760px) {
+    .preview-nav-prev { left: 8px; }
+    .preview-nav-next { right: 8px; }
+  }
 </style>
 </head>
 <body>
@@ -100,7 +127,10 @@
     <button id="loadMore" type="button">加载更多</button>
     <div id="loadSentinel" aria-hidden="true"></div>
   </main>
-  <div id="bigimg" role="dialog" aria-modal="true" aria-label="图片预览" onclick="closeBigImg();"></div>
+  <div id="bigimg" role="dialog" aria-modal="true" aria-label="图片预览">
+    <button class="preview-nav preview-nav-prev" type="button" aria-label="上一张">‹</button>
+    <button class="preview-nav preview-nav-next" type="button" aria-label="下一张">›</button>
+  </div>
 
 <script>
   const PAGE_SIZE = 30;
@@ -109,11 +139,15 @@
   let hasLoadedFirstPage = false;
   let activePreview = null;
   let previewPlaceholder = null;
+  let touchStartX = null;
+  let touchStartY = null;
 
   const gallery = document.querySelector('.box');
   const loadMoreButton = document.getElementById('loadMore');
   const loadSentinel = document.getElementById('loadSentinel');
   const bigImg = document.getElementById('bigimg');
+  const prevButton = bigImg.querySelector('.preview-nav-prev');
+  const nextButton = bigImg.querySelector('.preview-nav-next');
 
   async function loadMore() {
     if (isLoading || (hasLoadedFirstPage && !cursor)) return;
@@ -177,6 +211,11 @@
     loadObserver.observe(loadSentinel);
   }
 
+  function getGalleryImages() {
+    return Array.from(gallery.querySelectorAll('.gallery-item'))
+      .filter(img => img.isConnected);
+  }
+
   function showBigImg(img) {
     if (activePreview) closeBigImg();
 
@@ -195,7 +234,9 @@
     img.classList.remove('gallery-item');
     img.classList.add('preview-image');
     bigImg.appendChild(img);
+    bigImg.classList.add('show-nav');
     bigImg.style.display = 'block';
+    updatePreviewNav();
   }
 
   function closeBigImg() {
@@ -206,11 +247,87 @@
     }
     activePreview = null;
     previewPlaceholder = null;
+    touchStartX = null;
+    touchStartY = null;
+    bigImg.classList.remove('show-nav');
     bigImg.style.display = 'none';
   }
 
+  function updatePreviewNav() {
+    if (!activePreview) return;
+    const images = getGalleryImages();
+    const index = images.indexOf(activePreview);
+    prevButton.disabled = index <= 0;
+    nextButton.disabled = index < 0 || index >= images.length - 1;
+  }
+
+  function movePreview(offset) {
+    if (!activePreview) return;
+
+    const images = getGalleryImages();
+    const index = images.indexOf(activePreview);
+    const target = images[index + offset];
+    if (!target) return;
+
+    activePreview.classList.remove('preview-image');
+    activePreview.classList.add('gallery-item');
+    previewPlaceholder.replaceWith(activePreview);
+
+    const rect = target.getBoundingClientRect();
+    const style = getComputedStyle(target);
+    previewPlaceholder = document.createElement('span');
+    previewPlaceholder.className = 'preview-placeholder';
+    previewPlaceholder.style.width = `${rect.width}px`;
+    previewPlaceholder.style.height = `${rect.height}px`;
+    previewPlaceholder.style.marginBottom = style.marginBottom;
+    target.before(previewPlaceholder);
+
+    activePreview = target;
+    target.classList.remove('gallery-item');
+    target.classList.add('preview-image');
+    bigImg.appendChild(target);
+    updatePreviewNav();
+  }
+
+  prevButton.addEventListener('click', event => {
+    event.stopPropagation();
+    movePreview(-1);
+  });
+
+  nextButton.addEventListener('click', event => {
+    event.stopPropagation();
+    movePreview(1);
+  });
+
+  bigImg.addEventListener('click', event => {
+    if (event.target === bigImg || event.target.classList.contains('preview-image')) {
+      closeBigImg();
+    }
+  });
+
+  bigImg.addEventListener('touchstart', event => {
+    if (event.touches.length !== 1) return;
+    touchStartX = event.touches[0].clientX;
+    touchStartY = event.touches[0].clientY;
+  }, { passive: true });
+
+  bigImg.addEventListener('touchend', event => {
+    if (touchStartX === null || touchStartY === null) return;
+    const touch = event.changedTouches[0];
+    const deltaX = touch.clientX - touchStartX;
+    const deltaY = touch.clientY - touchStartY;
+    touchStartX = null;
+    touchStartY = null;
+
+    if (Math.abs(deltaX) < 50 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    movePreview(deltaX < 0 ? 1 : -1);
+  }, { passive: true });
+
   document.addEventListener('keydown', event => {
+    if (!activePreview) return;
     if (event.key === 'Escape') closeBigImg();
+    if (event.key === 'ArrowLeft') movePreview(-1);
+    if (event.key === 'ArrowRight') movePreview(1);
   });
 </script>
 </body>
