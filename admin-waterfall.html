@@ -65,6 +65,7 @@
   #loadMore:disabled { cursor: wait; opacity: .7; }
   #loadMore[hidden] { display: none; }
   #loadSentinel { height: 1px; }
+  .preview-placeholder { display: block; break-inside: avoid; }
 
   #bigimg {
     display: none;
@@ -76,13 +77,19 @@
     background-color: rgba(0, 0, 0, .75);
     cursor: zoom-out;
   }
-  #bigimg img {
+  #bigimg .preview-image {
     position: absolute;
     top: 50%;
     left: 50%;
+    width: auto;
+    height: auto;
     max-width: 95vw;
     max-height: 95vh;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
     object-fit: contain;
+    cursor: zoom-out;
     transform: translate(-50%, -50%);
   }
 </style>
@@ -100,10 +107,13 @@
   let cursor = null;
   let isLoading = false;
   let hasLoadedFirstPage = false;
+  let activePreview = null;
+  let previewPlaceholder = null;
 
   const gallery = document.querySelector('.box');
   const loadMoreButton = document.getElementById('loadMore');
   const loadSentinel = document.getElementById('loadSentinel');
+  const bigImg = document.getElementById('bigimg');
 
   async function loadMore() {
     if (isLoading || (hasLoadedFirstPage && !cursor)) return;
@@ -142,7 +152,6 @@
         img.decoding = 'async';
         img.alt = image.name;
         img.src = `/file/${encodeURIComponent(image.name)}`;
-        img.dataset.original = img.src;
         img.addEventListener('click', () => showBigImg(img));
         fragment.appendChild(img);
       }
@@ -169,18 +178,35 @@
   }
 
   function showBigImg(img) {
-    const bigImg = document.getElementById('bigimg');
-    const preview = document.createElement('img');
-    preview.src = img.dataset.original;
-    preview.alt = img.alt;
-    bigImg.replaceChildren(preview);
+    if (activePreview) closeBigImg();
+
+    // Move the already-loaded gallery image into the overlay instead of creating
+    // another <img> with the same URL. This reuses the exact image resource.
+    const rect = img.getBoundingClientRect();
+    const style = getComputedStyle(img);
+    previewPlaceholder = document.createElement('span');
+    previewPlaceholder.className = 'preview-placeholder';
+    previewPlaceholder.style.width = `${rect.width}px`;
+    previewPlaceholder.style.height = `${rect.height}px`;
+    previewPlaceholder.style.marginBottom = style.marginBottom;
+    img.before(previewPlaceholder);
+
+    activePreview = img;
+    img.classList.remove('gallery-item');
+    img.classList.add('preview-image');
+    bigImg.appendChild(img);
     bigImg.style.display = 'block';
   }
 
   function closeBigImg() {
-    const bigImg = document.getElementById('bigimg');
+    if (activePreview && previewPlaceholder?.isConnected) {
+      activePreview.classList.remove('preview-image');
+      activePreview.classList.add('gallery-item');
+      previewPlaceholder.replaceWith(activePreview);
+    }
+    activePreview = null;
+    previewPlaceholder = null;
     bigImg.style.display = 'none';
-    bigImg.replaceChildren();
   }
 
   document.addEventListener('keydown', event => {
