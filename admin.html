@@ -19,6 +19,11 @@
     .el-button+.el-button {
       margin: 0;
     }
+
+    #infiniteLoadSentinel {
+      height: 1px;
+      margin-top: 8px;
+    }
   </style>
   <script src="https://js.sentry-cdn.com/219f636ac7bde5edab2c3e16885cb535.min.js" crossorigin="anonymous"></script>
 </head>
@@ -32,7 +37,7 @@
          line-height: 60px;
          font-size: xx-large;
          position: relative;
-     ">Dashboard
+      ">Dashboard
 
 
           <span style="
@@ -55,22 +60,6 @@
               {{ Number }}
             </el-card>
           </el-col>
-          <!--<el-col :span="8">
-              <el-card shadow="hover">
-                <el-tooltip class="item" effect="dark" content="白名单数量" placement="top-start">
-                   
-                </el-tooltip>
-                白名单数量：{{ WhiteList }}
-              </el-card>
-            </el-col>
-            <el-col :span="8">
-              <el-card shadow="hover">
-                <el-tooltip class="item" effect="dark" content="黑名单数量" placement="top-start">
-                
-              </el-tooltip>
-              黑名单数量：{{ BlackList }}
-              </el-card>
-            </el-col>-->
         </el-row>
         <template>
           <el-table :data="tableData.filter(data => !search || data.name.toLowerCase().includes(search.toLowerCase()))"
@@ -109,7 +98,9 @@
               </template>
             </el-table-column>
             </el-table>
-            <el-button v-if="nextCursor" style="margin-top:16px" @click="loadMore">加载更多</el-button>
+            <el-button v-if="nextCursor && !loadingMore" style="margin-top:16px" @click="loadMore">加载更多</el-button>
+            <el-button v-if="loadingMore" style="margin-top:16px" :loading="true" disabled>加载中</el-button>
+            <div id="infiniteLoadSentinel" aria-hidden="true"></div>
           </template>
         </el-main>
     </el-container>
@@ -127,10 +118,12 @@
     data: {
       Number: 0,
       WhiteList: 0,
-        BlackList: 0,
-        showLogoutButton: false,
-        tableData: [],
-        nextCursor: null,
+      BlackList: 0,
+      showLogoutButton: false,
+      tableData: [],
+      nextCursor: null,
+      loadingMore: false,
+      infiniteObserver: null,
       dialogFormVisible: false,
       formLabelWidth: '120px',
       form: {
@@ -145,102 +138,58 @@
       handleBlock(index, key) {
         console.log(key);
         if (confirm("确认加入黑名单吗?")) {
-          console.log("Yes")
-          var requestOptions = {
-            method: 'GET',
-            redirect: 'follow',
-            //include authorization credientials
-            credentials: 'include'
-          };
-
+          var requestOptions = { method: 'GET', redirect: 'follow', credentials: 'include' };
           fetch("./api/manage/block/" + key, requestOptions)
             .then(response => response.text())
-            .then(result => {
-              console.log(result);
-              this.tableData[index].metadata = result;
-            })
+            .then(result => { this.tableData[index].metadata = result; })
             .catch(error => { alert("An error occurred while synchronizing data with the server, please check the network connection"); console.log('error', error) });
-
-        } else {
-          console.log("No")
         }
       },
       handleDelete(index, key) {
         console.log(key);
         if (confirm("确认从后台列表删除该记录吗？这不会删除源文件；如需禁止访问请加入黑名单。")) {
-          console.log("Yes")
-          var requestOptions = {
-            method: 'GET',
-            redirect: 'follow',
-            //include authorization credientials
-            credentials: 'include'
-          };
-
+          var requestOptions = { method: 'GET', redirect: 'follow', credentials: 'include' };
           fetch("./api/manage/delete/" + key, requestOptions)
             .then(response => response.text())
-            .then(result => { console.log(result); this.tableData.remove(index); })
+            .then(result => { console.log(result); this.tableData.remove(index); this.Number = this.tableData.length; })
             .catch(error => { alert("An error occurred while synchronizing data with the server, please check the network connection"); console.log('error', error) });
-
-        } else {
-          console.log("No")
         }
       },
       handleWhite(index, key) {
         console.log(key);
         if (confirm("确认加入白名单吗?")) {
-          console.log("Yes")
-          var requestOptions = {
-            method: 'GET',
-            redirect: 'follow',
-            //include authorization credientials
-            credentials: 'include'
-          };
+          var requestOptions = { method: 'GET', redirect: 'follow', credentials: 'include' };
           fetch("./api/manage/white/" + key, requestOptions)
             .then(response => response.text())
-            .then(result => { console.log(result); this.tableData[index].metadata = result; })
+            .then(result => { this.tableData[index].metadata = result; })
             .catch(error => { alert("An error occurred while synchronizing data with the server, please check the network connection"); console.log('error', error) });
-
-        } else {
-          console.log("No")
         }
-
       },
-      handleLogout() {
-        window.location.href = "./api/manage/logout";
-      },
+      handleLogout() { window.location.href = "./api/manage/logout"; },
       handleCopy(index, key) {
         const row = this.tableData.find(item => item.name === key);
         const shortId = row && row.metadata && row.metadata.shortId;
         const text = `${document.location.origin}/file/${shortId || key}`;
-        if (navigator.clipboard) {
-          // clipboard api 复制
-          navigator.clipboard.writeText(text);
-        } else {
+        if (navigator.clipboard) navigator.clipboard.writeText(text);
+        else {
           const textarea = document.createElement('textarea');
           document.body.appendChild(textarea);
-          // 隐藏此输入框
           textarea.style.position = 'fixed';
           textarea.style.clip = 'rect(0 0 0 0)';
           textarea.style.top = '10px';
-          // 赋值
           textarea.value = text;
-          // 选中
           textarea.select();
-          // 复制
           document.execCommand('copy', true);
-          // 移除输入框
           document.body.removeChild(textarea);
         }
-        this.$message({
-          message: '复制文件链接成功~',
-          type: 'success'
-        });
+        this.$message({ message: '复制文件链接成功~', type: 'success' });
       },
       handleSearch() {
         clearTimeout(this.searchTimer);
         this.searchTimer = setTimeout(() => {
           this.tableData = [];
           this.nextCursor = null;
+          this.loadingMore = false;
           const opts = { method: 'GET', redirect: 'follow', credentials: 'include' };
           const base = this.search
             ? `./api/manage/list?limit=100&prefix=${encodeURIComponent(this.search)}`
@@ -251,103 +200,114 @@
               this.tableData = result.keys || [];
               this.nextCursor = result.list_complete ? null : result.cursor;
               this.Number = this.tableData.length;
+              this.$nextTick(() => this.checkInfiniteLoad());
             })
             .catch(() => alert("搜索失败，请检查网络"));
         }, 300);
       },
-      loadMore() {
-        const opts = { method: 'GET', redirect: 'follow', credentials: 'include' };
+      buildListUrl(includeCursor) {
         const base = this.search
           ? `./api/manage/list?limit=100&prefix=${encodeURIComponent(this.search)}`
           : `./api/manage/list?limit=100`;
-        const url = this.nextCursor
+        return includeCursor && this.nextCursor
           ? `${base}&cursor=${encodeURIComponent(this.nextCursor)}`
           : base;
+      },
+      loadMore() {
+        if (this.loadingMore || !this.nextCursor) return;
+        this.loadingMore = true;
+        const opts = { method: 'GET', redirect: 'follow', credentials: 'include' };
 
-        fetch(url, opts)
-          .then(r => r.json())
+        fetch(this.buildListUrl(true), opts)
+          .then(r => {
+            if (r.status === 401) {
+              alert("请先登录");
+              window.location.href = "./api/manage/login";
+              return null;
+            }
+            return r.json();
+          })
           .then(result => {
+            if (!result) return;
             this.tableData = this.tableData.concat(result.keys || []);
             this.nextCursor = result.list_complete ? null : result.cursor;
             this.Number = this.tableData.length;
           })
-          .catch(() => alert("同步失败，请检查网络"));
+          .catch(() => alert("同步失败，请检查网络"))
+          .finally(() => {
+            this.loadingMore = false;
+            this.$nextTick(() => this.checkInfiniteLoad());
+          });
       },
+      checkInfiniteLoad() {
+        const sentinel = document.getElementById('infiniteLoadSentinel');
+        if (!sentinel || !this.nextCursor || this.loadingMore || !this.infiniteObserver) return;
+        const rect = sentinel.getBoundingClientRect();
+        if (rect.top < window.innerHeight + 600) this.loadMore();
+      },
+      setupInfiniteLoad() {
+        if (!('IntersectionObserver' in window)) return;
+        this.infiniteObserver = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) this.loadMore();
+        }, { rootMargin: '600px 0px' });
+        const sentinel = document.getElementById('infiniteLoadSentinel');
+        if (sentinel) this.infiniteObserver.observe(sentinel);
+      }
     },
 
     mounted() {
-      //check if the user is logged in
-      //read the basic auth credientials from the browser
-      var requestOptions = {
-        method: 'GET',
-        redirect: 'follow',
-        //include authorization credientials
-        credentials: 'include'
-      };
+      var requestOptions = { method: 'GET', redirect: 'follow', credentials: 'include' };
       fetch("./api/manage/check", requestOptions)
         .then(response => response.text())
         .then(result => {
-          console.log(result);
-          if (result == "true") {
-            this.showLogoutButton = true;
-          } else if (result == "Not using basic auth.") {
-
-          }
-          else {
-            window.location.href = "./api/manage/login";
-          }
+          if (result == "true") this.showLogoutButton = true;
+          else if (result != "Not using basic auth.") window.location.href = "./api/manage/login";
         })
         .catch(error => { alert("An error occurred while synchronizing data with the server, please check the network connection"); console.log('error', error) });
-
-
 
       Array.prototype.remove = function (from, to) {
         var rest = this.slice((to || from) + 1 || this.length);
         this.length = from < 0 ? this.length + from : from;
         return this.push.apply(this, rest);
       };
-      var requestOptions = {
-        method: 'GET',
-        redirect: 'follow',
-        //include authorization credientials
-        credentials: 'include'
 
-      };
-
-
-        fetch("./api/manage/list?limit=100", requestOptions)
-        //判断是否需要登录
+      fetch("./api/manage/list?limit=100", requestOptions)
         .then(response => {
           if (response.status == 401) {
             alert("请先登录");
             window.location.href = "./api/manage/login";
+            return null;
           }
-          else {
-            return response;
-          }
+          return response.json();
         })
-        .then(response => response.json())
         .then(result => {
+          if (!result) return;
           this.tableData = result.keys || [];
           this.nextCursor = result.list_complete ? null : result.cursor;
-          console.log(result);
           this.Number = this.tableData.length;
+          this.$nextTick(() => {
+            this.setupInfiniteLoad();
+            this.checkInfiniteLoad();
+          });
         })
         .catch(error => { alert("An error occurred while synchronizing data with the server, please check the network connection"); console.log('error', error) });
+    },
 
+    beforeDestroy() {
+      if (this.infiniteObserver) this.infiniteObserver.disconnect();
     }
   })
 
 </script><!-- Hotjar Tracking Code -->
 <script>
-    (function (h, o, t, j, a, r) {
-      h.hj = h.hj || function () { (h.hj.q = h.hj.q || []).push(arguments) };
-      h._hjSettings = { hjid: 2531461, hjsv: 6 };
-      a = o.getElementsByTagName('head')[0];
-      r = o.createElement('script'); r.async = 1;
-      r.src = t + h._hjSettings.hjid + j + h._hjSettings.hjsv;
-      a.appendChild(r);
-    })(window, document, 'https://static.hotjar.com/c/hotjar-', '.js?sv=');
+  (function (h, o, t, j, a, r) {
+    h.hj = h.hj || function () { (h.hj.q = h.hj.q || []).push(arguments) };
+    h._hjSettings = { hjid: 2531461, hjsv: 6 };
+    a = o.getElementsByTagName('head')[0];
+    r = o.createElement('script'); r.async = 1;
+    r.src = t + h._hjSettings.hjid + j + h._hjSettings.hjsv;
+    a.appendChild(r);
+  })(window, document, 'https://static.hotjar.com/c/hotjar-', '.js?sv=');
 </script>
 <script type="text/javascript">
   (function (c, l, a, r, i, t, y) {
